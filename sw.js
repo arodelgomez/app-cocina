@@ -1,6 +1,6 @@
 // Service worker: guarda la app en caché para que funcione sin conexión.
 // Las recetas y fotos viven en IndexedDB (db.js), no aquí.
-const VERSION = 'cocina-v5';
+const VERSION = 'cocina-v6';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'config.js', 'db.js', 'drive.js', 'app.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',

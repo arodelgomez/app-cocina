@@ -67,6 +67,54 @@ async function comprimir(archivo) {
   return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
 }
 
+// ---------- encuadre de la foto ----------
+// La foto se guarda entera; r.encuadre solo dice qué parte se ve al recortarla:
+// x, y en % (como object-position) y zoom desde 1. Sin encuadre, queda centrada.
+const ZOOM_MAX = 3;
+const entre = (n, min, max) => Math.min(max, Math.max(min, n));
+function leerEncuadre(e) {
+  const num = (v, def) => (Number.isFinite(v) ? v : def);
+  const { x, y, zoom } = e || {};
+  return { x: entre(num(x, 50), 0, 100), y: entre(num(y, 50), 0, 100), zoom: entre(num(zoom, 1), 1, ZOOM_MAX) };
+}
+function estiloEncuadre(e) {
+  const { x, y, zoom } = leerEncuadre(e);
+  return `object-position:${x}% ${y}%;transform-origin:${x}% ${y}%;transform:scale(${zoom})`;
+}
+// Permite arrastrar la foto dentro de su marco (o moverla con las flechas). Modifica `enc`.
+function activarEncuadre(marco, img, enc) {
+  const pintar = () => { img.style.cssText = estiloEncuadre(enc); };
+  const mover = (dx, dy) => {
+    if (!img.naturalWidth) return;
+    const k = Math.max(marco.clientWidth / img.naturalWidth, marco.clientHeight / img.naturalHeight) * enc.zoom;
+    const sobraX = img.naturalWidth * k - marco.clientWidth, sobraY = img.naturalHeight * k - marco.clientHeight;
+    if (sobraX > 1) enc.x = entre(enc.x - (dx / sobraX) * 100, 0, 100);
+    if (sobraY > 1) enc.y = entre(enc.y - (dy / sobraY) * 100, 0, 100);
+    pintar();
+  };
+  let ultimo = null;
+  marco.addEventListener('pointerdown', (e) => {
+    if (ultimo || e.button !== 0) return;
+    ultimo = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    marco.setPointerCapture(e.pointerId);
+  });
+  marco.addEventListener('pointermove', (e) => {
+    if (!ultimo || e.pointerId !== ultimo.id) return;
+    mover(e.clientX - ultimo.x, e.clientY - ultimo.y);
+    ultimo.x = e.clientX; ultimo.y = e.clientY;
+  });
+  const soltar = (e) => { if (ultimo && e.pointerId === ultimo.id) ultimo = null; };
+  marco.addEventListener('pointerup', soltar);
+  marco.addEventListener('pointercancel', soltar);
+  marco.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
+    if (!d) return;
+    e.preventDefault(); mover(...d);
+  });
+  pintar();
+  return pintar;
+}
+
 // ---------- estado de Drive ----------
 let textoSync = '';
 async function pintarEstado(texto) {
@@ -105,7 +153,7 @@ async function sincronizar({ silencioso = false } = {}) {
 // ---------- piezas ----------
 function imagen(r, foto, tamano = '') {
   return foto
-    ? `<img src="${foto}" alt="" loading="lazy">`
+    ? `<img src="${foto}" alt="" loading="lazy" style="${estiloEncuadre(r.encuadre)}">`
     : `<span class="emoji ${tamano}" aria-hidden="true">${cat(r).emoji}</span>`;
 }
 function tarjeta(r, foto) {
@@ -281,18 +329,15 @@ async function vistaEditar(id) {
   const foto = r.tieneFoto ? await urlFoto(r.id) : null;
   let nuevaFoto; // undefined: sin cambios; null: quitar; Blob: nueva
   const volver = id ? '#/receta/' + encodeURIComponent(id) : '#/';
-  const vaciaFoto = `<div class="vacia">${ICONOS.camara}Añadir foto</div>`;
+  let encuadre = leerEncuadre(r.encuadre);
   vista.innerHTML = `<form class="editar" novalidate>
     <div class="barra-form">
       <a class="redondo" href="${volver}" aria-label="Cancelar">${ICONOS.cerrar}</a>
       <h1>${id ? 'Editar receta' : 'Nueva receta'}</h1>
       <button class="btn acento" type="submit">Guardar</button>
     </div>
-    <label class="selector-foto" for="f-foto" id="prev">
-      ${foto ? `<img src="${foto}" alt=""><span class="cambiar">Cambiar foto</span>` : vaciaFoto}
-    </label>
+    <div id="zona-foto"></div>
     <input type="file" id="f-foto" accept="image/*" hidden>
-    ${foto ? '<div class="acciones" style="justify-content:flex-end;margin:8px 0 0"><button type="button" class="btn peligro" id="quitar-foto">Quitar foto</button></div>' : ''}
     <label class="etq-campo" for="f-nombre">Nombre</label>
     <input type="text" class="nombre" id="f-nombre" required value="${esc(r.nombre)}" placeholder="Tarta de queso">
     <label class="etq-campo">Categoría</label>
@@ -311,16 +356,34 @@ async function vistaEditar(id) {
     <textarea id="f-notas" style="min-height:90px" placeholder="Trucos, cambios, con qué servirla…">${esc(r.notas)}</textarea>
   </form>`;
   const $ = (s) => vista.querySelector(s);
+  function pintarFoto(url) {
+    if (!url) {
+      $('#zona-foto').innerHTML = `<label class="selector-foto" for="f-foto"><div class="vacia">${ICONOS.camara}Añadir foto</div></label>`;
+      return;
+    }
+    $('#zona-foto').innerHTML = `
+      <div class="selector-foto encuadrar" id="marco" tabindex="0" role="group" aria-label="Encuadre de la foto: arrastra o usa las flechas para moverla">
+        <img src="${url}" alt="" draggable="false"><span class="cambiar">Arrastra para centrar</span>
+      </div>
+      <label class="zoom-foto"><span>Zoom</span><input type="range" id="f-zoom" min="1" max="${ZOOM_MAX}" step="0.05" value="${encuadre.zoom}"></label>
+      <div class="acciones acciones-foto">
+        <label class="btn" for="f-foto">Cambiar foto</label>
+        <button type="button" class="btn peligro" id="quitar-foto">Quitar foto</button>
+      </div>`;
+    const repintar = activarEncuadre($('#marco'), $('#marco img'), encuadre);
+    $('#f-zoom').addEventListener('input', (e) => { encuadre.zoom = Number(e.target.value); repintar(); });
+    $('#quitar-foto').addEventListener('click', () => { nuevaFoto = null; $('#f-foto').value = ''; pintarFoto(null); });
+  }
+  pintarFoto(foto);
   $('#f-foto').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
       nuevaFoto = await comprimir(f);
       const u = URL.createObjectURL(nuevaFoto); urlsFotos.push(u);
-      $('#prev').innerHTML = `<img src="${u}" alt=""><span class="cambiar">Cambiar foto</span>`;
+      encuadre = leerEncuadre(null);
+      pintarFoto(u);
     } catch (_) { aviso('No se pudo leer la foto'); }
   });
-  const qf = $('#quitar-foto');
-  if (qf) qf.addEventListener('click', () => { nuevaFoto = null; $('#prev').innerHTML = vaciaFoto; qf.parentElement.remove(); });
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -340,6 +403,7 @@ async function vistaEditar(id) {
     });
     if (nuevaFoto) { await DB.guardarFoto(r.id, nuevaFoto); r.tieneFoto = true; r.fotoSucia = true; r.fotoCredito = null; r.fotoUrl = null; }
     if (nuevaFoto === null) { await DB.quitarFoto(r.id); r.tieneFoto = false; r.fotoSucia = true; r.fotoCredito = null; r.fotoUrl = null; }
+    r.encuadre = r.tieneFoto ? encuadre : null;
     await guardarCambios(r);
     aviso('Receta guardada');
     location.hash = '#/receta/' + encodeURIComponent(r.id);

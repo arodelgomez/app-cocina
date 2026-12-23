@@ -184,6 +184,13 @@ body.sin-tabbar .tabbar { display: none; }
 .selector-foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .selector-foto .cambiar { position: absolute; bottom: 10px; right: 10px; background: rgba(20,20,20,.75); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: .8rem; }
 .selector-foto .vacia { text-align: center; } .selector-foto .vacia svg { width: 34px; height: 34px; display: block; margin: 0 auto 6px; }
+.selector-foto.encuadrar { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.selector-foto.encuadrar:active { cursor: grabbing; }
+.selector-foto.encuadrar:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.selector-foto.encuadrar img, .selector-foto.encuadrar .cambiar { pointer-events: none; }
+.zoom-foto { display: flex; align-items: center; gap: 12px; margin: 12px 2px 0; font-weight: 700; font-size: .9rem; }
+.zoom-foto input { flex: 1; min-width: 0; accent-color: var(--acento); }
+.acciones-foto { justify-content: flex-end; margin: 10px 0 0; }
 form.editar label.etq-campo { display: block; margin: 20px 2px 8px; font-weight: 700; font-size: .9rem; }
 form.editar .ayuda { font-weight: 500; color: var(--suave); font-size: .8rem; }
 .campo, form.editar input[type=text], form.editar textarea {
