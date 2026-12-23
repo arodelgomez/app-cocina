@@ -44,3 +44,6 @@ Cocina/
   "ingredientes": ["## Sección opcional", "1 kg de harina"],
   "pasos": ["Mezclar…"], "notas": "", "cocinada": ["2026-12-13"] }
 ```
+
+Si la foto se ha recolocado al editar, la receta guarda además
+`"encuadre": { "x": 50, "y": 40, "zoom": 1.3 }` (`x`, `y` en %). La foto original no se recorta.
