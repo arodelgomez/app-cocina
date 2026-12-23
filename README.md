@@ -16,6 +16,7 @@ sube el número de `VERSION` en `sw.js` para que los móviles descarguen la vers
 - `db.js`: copia local en IndexedDB (funciona sin conexión).
 - `drive.js`: sincronización con Google Drive (permiso `drive.file`).
 - `sw.js`: service worker que guarda la app en caché para uso offline.
+- `fuentes/`: Google Sans, incluida para que también funcione sin conexión.
 - `manifest.webmanifest`, `icons/`: instalación en la pantalla de inicio.
 - `config.js`: ID de cliente OAuth (opcional; también se puede poner en Ajustes).
 
