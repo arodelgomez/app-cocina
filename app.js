@@ -1,24 +1,20 @@
 // Cocina: recetario personal. Vistas por hash:
-//   #/            inicio: categorías, estado (por estrenar o cocinadas), búsqueda y lista
+//   #/            todas las recetas: tarjeta principal, estado, búsqueda y lista
+//   #/platos, #/postres, #/masas   lo mismo, solo con ese tipo
 //   #/receta/ID   ficha
 //   #/nueva       alta
 //   #/editar/ID   edición
 //   #/ajustes     Google Drive, importar y exportar
-const CATEGORIAS = { plato: { nombre: 'Plato', plural: 'Platos', emoji: '🍲' }, postre: { nombre: 'Postre', plural: 'Postres', emoji: '🍰' }, masa: { nombre: 'Masa', plural: 'Masas', emoji: '🥖' } };
+const CATEGORIAS = {
+  plato: { nombre: 'Plato', plural: 'Platos', ruta: 'platos' },
+  postre: { nombre: 'Postre', plural: 'Postres', ruta: 'postres' },
+  masa: { nombre: 'Masa', plural: 'Masas', ruta: 'masas' },
+};
 const vista = document.getElementById('vista');
 let urlsFotos = [];
 let filtro = { texto: '', categoria: '', estado: '' };
+let ultimaLista = '#/'; // a dónde vuelven la ficha y el formulario
 let wakeLock = null;
-
-const ICONOS = {
-  ajustes: '<svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>',
-  atras: '<svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
-  cerrar: '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-  editar: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
-  check: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
-  sol: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  camara: '<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
-};
 
 // ---------- utilidades ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,7 +22,8 @@ const normal = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 const slug = (s) => normal(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'receta';
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fecha = (iso) => new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-const cat = (r) => CATEGORIAS[r.categoria] || CATEGORIAS.plato;
+const tipo = (r) => (CATEGORIAS[r.categoria] ? r.categoria : 'plato');
+const cat = (r) => CATEGORIAS[tipo(r)];
 const ultimaVez = (r) => (r.cocinada || []).slice(-1)[0] || '';
 
 function haceCuanto(iso) {
@@ -37,9 +34,17 @@ function haceCuanto(iso) {
   if (dias < 30) return `hace ${Math.round(dias / 7)} sem.`;
   return fecha(iso);
 }
-function aviso(texto, ms = 2600) {
+// Mensaje temporal. Con `deshacer`, lleva un botón que ejecuta esa función.
+function aviso(texto, { ms = 7000, deshacer } = {}) {
   const el = document.getElementById('aviso');
-  el.textContent = texto; el.hidden = false;
+  el.innerHTML = `<span>${esc(texto)}</span>`;
+  if (deshacer) {
+    const b = document.createElement('button');
+    b.textContent = 'Deshacer';
+    b.addEventListener('click', () => { el.hidden = true; deshacer(); });
+    el.append(b);
+  }
+  el.hidden = false;
   clearTimeout(aviso.t); aviso.t = setTimeout(() => { el.hidden = true; }, ms);
 }
 function liberarFotos() { urlsFotos.forEach(URL.revokeObjectURL); urlsFotos = []; }
@@ -118,12 +123,15 @@ async function pintarEstado(texto) {
     if (!Drive.conectado()) textoSync = pendientes ? `${pendientes} sin subir` : 'Sin conectar';
     else textoSync = !navigator.onLine ? 'Sin conexión' : pendientes ? `${pendientes} pendientes` : 'Al día';
   }
-  const el = document.getElementById('estado-sync');
-  if (el) {
-    el.title = `Google Drive: ${textoSync}`;
-    el.setAttribute('aria-label', `Ajustes. Google Drive: ${textoSync}`);
-    el.classList.toggle('pendiente', Drive.configurado() && textoSync !== 'Al día');
+  const enlace = document.querySelector('#nav [data-ruta="ajustes"]');
+  if (enlace) {
+    const pendiente = Drive.configurado() && textoSync !== 'Al día';
+    enlace.classList.toggle('pendiente', pendiente);
+    if (pendiente) enlace.setAttribute('aria-label', `Ajustes. Google Drive: ${textoSync}`);
+    else enlace.removeAttribute('aria-label');
   }
+  const cifra = document.getElementById('estado-drive');
+  if (cifra) cifra.textContent = textoSync;
 }
 
 async function sincronizar({ silencioso = false } = {}) {
@@ -139,7 +147,7 @@ async function sincronizar({ silencioso = false } = {}) {
     if (r.bajadas || r.borradas) router();
   } catch (e) {
     console.error(e);
-    if (!silencioso || !e.reconectar) aviso(e.message, 5000);
+    if (!silencioso || !e.reconectar) aviso(e.message);
   }
   pintarEstado();
 }
@@ -148,14 +156,58 @@ async function sincronizar({ silencioso = false } = {}) {
 function imagen(r, foto) {
   return foto
     ? `<img src="${foto}" alt="" loading="lazy" style="${estiloEncuadre(r.encuadre)}">`
-    : `<span class="emoji" aria-hidden="true">${cat(r).emoji}</span>`;
+    : ICONOS[tipo(r)];
 }
 function fila(r, foto) {
   const cuando = (r.cocinada || []).length ? haceCuanto(ultimaVez(r)) : 'por estrenar';
-  return `<li><a href="#/receta/${encodeURIComponent(r.id)}">
+  return `<li><a class="fila" href="#/receta/${encodeURIComponent(r.id)}">
     <span class="mini">${imagen(r, foto)}</span>
     <span class="txt"><b>${esc(r.nombre)}</b><small>${cat(r).nombre} · ${cuando}</small></span>
   </a></li>`;
+}
+// Título de pantalla, con el acento y el modo claro u oscuro a la derecha.
+const cabecera = (titulo) => `<header class="superior">
+    <h1>${titulo}</h1>
+    <button class="icono" data-tema="acento" aria-label="Color de acento" title="Color de acento">${ICONOS.acento}</button>
+    <button class="icono" data-tema="modo" aria-label="Cambiar entre modo claro y oscuro" title="Modo claro u oscuro">${ICONOS.modo}</button>
+  </header>`;
+vista.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tema]');
+  if (!b) return;
+  if (b.dataset.tema === 'modo') Tema.cambiarModo(); else elegirAcento();
+});
+
+function elegirAcento() {
+  const d = document.getElementById('acentos');
+  let elegido = Tema.acento();
+  d.innerHTML = `<h2 id="acentos-tit">Color de acento</h2>
+    <div class="muestras" role="group" aria-labelledby="acentos-tit">
+      ${Object.entries(Tema.ACENTOS).map(([k, [nombre]]) => {
+        const [claro, oscuro] = Tema.muestra(k);
+        return `<button data-acento="${k}" style="--t:light-dark(${claro},${oscuro})"><i>${ICONOS.check}</i>${nombre}</button>`;
+      }).join('')}
+    </div>
+    <div class="ejemplo" aria-hidden="true"><div class="principal">
+      <p class="frase">Recetas cocinadas</p><p class="cifra">12 de 26</p><div class="progreso"><i style="width:46%"></i></div>
+    </div></div>
+    <div class="acciones fin"><button class="btn texto" id="acento-no">Cancelar</button><button class="btn" id="acento-si">Guardar</button></div>`;
+  const pintar = () => {
+    Tema.tenir(d, elegido);
+    d.querySelectorAll('[data-acento]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.acento === elegido)));
+  };
+  d.querySelectorAll('[data-acento]').forEach((b) => b.addEventListener('click', () => { elegido = b.dataset.acento; pintar(); }));
+  d.querySelector('#acento-no').addEventListener('click', () => d.close());
+  d.querySelector('#acento-si').addEventListener('click', () => { Tema.ponerAcento(elegido); d.close(); });
+  d.onclick = (e) => { if (e.target === d) d.close(); };
+  pintar();
+  d.showModal();
+}
+
+function pintarNav() {
+  const destinos = [['', 'Todas', 'todas'], ...Object.entries(CATEGORIAS).map(([k, c]) => [c.ruta, c.plural, k]), ['ajustes', 'Ajustes', 'ajustes']];
+  document.getElementById('nav').innerHTML = destinos.map(([ruta, nombre, icono]) =>
+    `<a href="#/${ruta}" data-ruta="${ruta}"><span class="ic">${ICONOS[icono]}</span>${nombre}</a>`).join('');
+  document.getElementById('mas').innerHTML = ICONOS.mas;
 }
 
 // ---------- vistas ----------
@@ -171,107 +223,121 @@ async function vistaLista() {
   let orden = ORDENES[localStorage.getItem('cocina.orden')] ? localStorage.getItem('cocina.orden') : 'recientes';
   const hecha = (r) => (r.cocinada || []).length > 0;
 
+  const delTipo = recetas.filter((r) => !filtro.categoria || r.categoria === filtro.categoria);
+  const hechas = delTipo.filter(hecha);
+  const ultima = hechas.slice().sort(ORDENES.recientes[1])[0];
+  const c = CATEGORIAS[filtro.categoria];
+  const plural = c ? c.plural : 'Recetas';
+  const femenino = !c || filtro.categoria === 'masa';
+
   vista.innerHTML = `
-    <header class="superior">
-      <div class="chips" role="group" aria-label="Tipo">
-        <button class="chip" data-cat="">Todas</button>
-        ${Object.entries(CATEGORIAS).map(([k, c]) => `<button class="chip" data-cat="${k}">${c.plural}</button>`).join('')}
-      </div>
-      <a href="#/ajustes" class="icono" id="estado-sync" aria-label="Ajustes">${ICONOS.ajustes}</a>
-    </header>
-    <div class="pestanas" role="group" aria-label="Estado">
-      ${Object.keys(ESTADOS).map((k) => `<button data-estado="${k}"></button>`).join('')}
+    ${cabecera(plural)}
+    <section class="principal">
+      <p class="frase">${plural} ${femenino ? 'cocinadas' : 'cocinados'}</p>
+      <p class="cifra">${hechas.length} de ${delTipo.length}</p>
+      <div class="progreso" aria-hidden="true"><i style="width:${delTipo.length ? (hechas.length / delTipo.length) * 100 : 0}%"></i></div>
+      <p>${ultima ? `Lo último: ${esc(ultima.nombre)}, ${haceCuanto(ultimaVez(ultima))}` : 'Cuando cocines algo, apúntalo en su receta.'}</p>
+    </section>
+    <div class="segmentos" role="group" aria-label="Estado">
+      ${Object.entries(ESTADOS).map(([k, n]) => `<button data-estado="${k}">${ICONOS.check}${n}</button>`).join('')}
     </div>
-    <p class="guia" id="guia"></p>
-    <h1 class="cifra" id="cifra"></h1>
-    <div class="seccion-tit"><h2>Recetas</h2>
-      <select id="orden" aria-label="Ordenar">${Object.entries(ORDENES).map(([k, [n]]) => `<option value="${k}" ${k === orden ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <div class="cabecera"><h2 id="cuenta" aria-live="polite"></h2>
+      <select id="orden" class="chip" aria-label="Ordenar">${Object.entries(ORDENES).map(([k, [n]]) => `<option value="${k}" ${k === orden ? 'selected' : ''}>${n}</option>`).join('')}</select>
     </div>
-    <input type="search" class="campo" id="q" placeholder="Buscar receta o ingrediente" value="${esc(filtro.texto)}" aria-label="Buscar" autocomplete="off">
+    <div class="busca">${ICONOS.buscar}<input type="search" id="q" placeholder="Buscar receta o ingrediente" value="${esc(filtro.texto)}" aria-label="Buscar" autocomplete="off"></div>
     <ul class="lista" id="lista"></ul>`;
-  pintarEstado();
   const ul = document.getElementById('lista');
 
   function pintar() {
     const q = normal(filtro.texto).trim();
-    const delTipo = recetas.filter((r) => !filtro.categoria || r.categoria === filtro.categoria);
-    const nHechas = delTipo.filter(hecha).length;
-    const cuentas = { '': delTipo.length, estrenar: delTipo.length - nHechas, cocinadas: nHechas };
-    const tipo = filtro.categoria ? CATEGORIAS[filtro.categoria].plural : 'Recetas';
-    const femenino = filtro.categoria === '' || filtro.categoria === 'masa';
-    vista.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cat === filtro.categoria)));
-    vista.querySelectorAll('[data-estado]').forEach((b) => {
-      const k = b.dataset.estado;
-      b.textContent = `${ESTADOS[k]} ${cuentas[k]}`;
-      b.setAttribute('aria-pressed', String(k === filtro.estado));
-    });
-    document.getElementById('guia').textContent = `${tipo} ${filtro.estado === 'estrenar' ? 'por estrenar' : femenino ? 'cocinadas' : 'cocinados'}`;
-    document.getElementById('cifra').textContent = filtro.estado ? cuentas[filtro.estado] : `${nHechas} de ${delTipo.length}`;
-
+    vista.querySelectorAll('[data-estado]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.estado === filtro.estado)));
     const lista = delTipo.filter((r) => (!filtro.estado || hecha(r) === (filtro.estado === 'cocinadas'))
       && (!q || q.split(/\s+/).every((p) => normal([r.nombre, (r.etiquetas || []).join(' '), (r.ingredientes || []).join(' '), r.fuente].join(' ')).includes(p))))
       .sort(ORDENES[orden][1]);
+    document.getElementById('cuenta').textContent = lista.length === 1 ? '1 receta' : `${lista.length} recetas`;
     if (lista.length) ul.innerHTML = lista.map((r) => fila(r, fotos.get(r.id))).join('');
-    else if (!recetas.length) ul.innerHTML = '<li class="vacio">Todavía no hay recetas. Pulsa + para añadir la primera o <a href="#/ajustes">importa un archivo</a>.</li>';
-    else ul.innerHTML = `<li class="vacio">${q ? `Nada coincide con «${esc(filtro.texto)}».` : 'No hay recetas aquí todavía.'}</li>`;
+    else {
+      const [titulo, detalle] = !recetas.length ? ['Todavía no hay recetas', 'Pulsa + para añadir la primera o importa un archivo en Ajustes.']
+        : q ? [`Nada coincide con «${esc(filtro.texto.trim())}»`, 'Prueba con otra palabra o con un ingrediente.']
+        : !delTipo.length ? [`Todavía no hay ${plural.toLowerCase()}`, 'Pulsa + para añadir la primera receta.']
+        : filtro.estado === 'cocinadas' ? ['Aún no has cocinado nada de aquí', 'Al cocinar una receta, ábrela y pulsa «La he cocinado hoy».']
+        : ['No queda nada por estrenar', 'Pulsa + para añadir otra receta.'];
+      ul.innerHTML = `<li class="vacio"><b>${titulo}</b>${detalle}</li>`;
+    }
   }
   pintar();
   document.getElementById('q').addEventListener('input', (e) => { filtro.texto = e.target.value; pintar(); });
   document.getElementById('orden').addEventListener('change', (e) => { orden = e.target.value; localStorage.setItem('cocina.orden', orden); pintar(); });
-  vista.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => { filtro.categoria = b.dataset.cat; pintar(); }));
   vista.querySelectorAll('[data-estado]').forEach((b) => b.addEventListener('click', () => { filtro.estado = b.dataset.estado; pintar(); }));
+}
+
+// Separa las líneas en bloques según los títulos «## »: [{ titulo, lineas }]
+function bloques(lineas) {
+  const res = [];
+  for (const l of lineas) {
+    if (l.startsWith('## ')) res.push({ titulo: l.slice(3), lineas: [] });
+    else { if (!res.length) res.push({ titulo: '', lineas: [] }); res[res.length - 1].lineas.push(l); }
+  }
+  return res;
+}
+const pintarBloques = (lineas, etiqueta, clase, item) => bloques(lineas).map((b) =>
+  (b.titulo ? `<h2 class="grupo">${esc(b.titulo)}</h2>` : '')
+  + (b.lineas.length ? `<${etiqueta} class="lista ${clase}">${b.lineas.map(item).join('')}</${etiqueta}>` : '')).join('');
+
+function recetaPerdida() {
+  vista.innerHTML = `<div class="superior"><a class="icono" href="${ultimaLista}" aria-label="Volver">${ICONOS.atras}</a></div>
+    <div class="tarjeta vacio"><b>Esta receta ya no está</b>Puede que la hayas borrado desde otro dispositivo.</div>`;
 }
 
 async function vistaReceta(id) {
   const r = await DB.obtener(id);
-  if (!r || r.borrada) { vista.innerHTML = '<div class="vacio">Esta receta no existe.<div class="acciones"><a class="btn" href="#/">Volver</a></div></div>'; return; }
-  const c = cat(r);
+  if (!r || r.borrada) { return recetaPerdida(); }
   const foto = r.tieneFoto ? await urlFoto(r.id) : null;
   const cocinada = r.cocinada || [];
   const ing = r.ingredientes || [], pasos = r.pasos || [];
   const yaHoy = cocinada.includes(hoy());
 
-  const datos = [c.nombre, r.raciones, cocinada.length ? `${cocinada.length === 1 ? 'Cocinada 1 vez' : `Cocinada ${cocinada.length} veces`}, ${cocinada.length === 1 ? '' : 'la última '}${haceCuanto(ultimaVez(r))}` : 'Por estrenar'].filter(Boolean);
+  const datos = [r.raciones, cocinada.length ? `${cocinada.length === 1 ? 'Cocinada 1 vez' : `Cocinada ${cocinada.length} veces`}, ${cocinada.length === 1 ? '' : 'la última '}${haceCuanto(ultimaVez(r))}` : 'Por estrenar'].filter(Boolean);
+
+  const credito = r.fotoCredito;
 
   vista.innerHTML = `<article>
     <div class="superior">
-      <a class="icono" href="#/" aria-label="Volver">${ICONOS.atras}</a>
-      <a class="icono" href="#/editar/${encodeURIComponent(r.id)}" aria-label="Editar">${ICONOS.editar}</a>
+      <a class="icono" href="${ultimaLista}" aria-label="Volver">${ICONOS.atras}</a>
+      <span class="hueco"></span>
+      ${'wakeLock' in navigator ? `<button class="icono" id="pantalla" aria-pressed="${!!wakeLock}" aria-label="Mantener la pantalla encendida" title="Mantener la pantalla encendida">${ICONOS.pantalla}</button>` : ''}
+      <a class="icono" href="#/editar/${encodeURIComponent(r.id)}" aria-label="Editar" title="Editar">${ICONOS.editar}</a>
     </div>
-    ${foto ? `<div class="heroe">${imagen(r, foto)}</div>` : ''}
-    <div class="hoja">
-      <h1>${esc(r.nombre)}</h1>
-      <p class="guia">${esc(datos.join(' · '))}</p>
-      ${foto && r.fotoCredito ? `<p class="credito">Foto: ${esc(r.fotoCredito.autor)} · ${r.fotoCredito.pagina && /^https:\/\//.test(r.fotoCredito.pagina) ? `<a href="${esc(r.fotoCredito.pagina)}" target="_blank" rel="noopener">${esc(r.fotoCredito.licencia)}, ${esc(r.fotoCredito.fuente || '')}</a>` : esc(r.fotoCredito.licencia)}. Foto de referencia, no de tu plato.</p>` : ''}
-      <div class="segmentos" role="tablist">
-        <button role="tab" data-p="ing" aria-selected="true">Ingredientes</button>
-        <button role="tab" data-p="pasos" aria-selected="false">Preparación</button>
-        <button role="tab" data-p="mas" aria-selected="false">Notas</button>
-      </div>
-      <section data-panel="ing">
-        <ul class="ingredientes">${ing.map((l) => l.startsWith('## ')
-          ? `<li class="grupo">${esc(l.slice(3))}</li>`
-          : `<li><label><input type="checkbox"><span>${esc(l)}</span></label></li>`).join('')}</ul>
-      </section>
-      <section data-panel="pasos" hidden>
-        <ol class="pasos">${pasos.map((l) => l.startsWith('## ')
-          ? `<li class="grupo">${esc(l.slice(3))}</li>`
-          : `<li class="paso">${esc(l)}</li>`).join('')}</ol>
-        <p class="sub">Toca un paso para marcarlo como hecho</p>
-      </section>
-      <section data-panel="mas" hidden>
-        ${r.notas ? `<div class="notas">${esc(r.notas)}</div>` : '<p class="sub">Sin notas. Puedes añadirlas al editar la receta.</p>'}
-        <dl class="datos">
-          <div><dt>Cocinada</dt><dd>${cocinada.length ? cocinada.slice().reverse().map(fecha).join('<br>') : 'Todavía no'}</dd></div>
-          ${r.fuente ? `<div><dt>Fuente</dt><dd>${esc(r.fuente)}</dd></div>` : ''}
-          ${(r.etiquetas || []).length ? `<div><dt>Etiquetas</dt><dd>${esc(r.etiquetas.join(', '))}</dd></div>` : ''}
-        </dl>
-        <div class="acciones"><button class="btn peligro" id="borrar">Borrar receta</button></div>
-      </section>
+    ${foto ? `<div class="foto">${imagen(r, foto)}</div>` : ''}
+    <div class="principal">
+      <p class="frase">${cat(r).nombre}</p>
+      <h1 class="nombre">${esc(r.nombre)}</h1>
+      <p>${esc(datos.join(' · '))}</p>
     </div>
+    ${foto && credito ? `<p class="credito">Foto: ${esc(credito.autor)} · ${credito.pagina && /^https:\/\//.test(credito.pagina) ? `<a href="${esc(credito.pagina)}" target="_blank" rel="noopener">${esc(credito.licencia)}, ${esc(credito.fuente || '')}</a>` : esc(credito.licencia)}. Foto de referencia, no de tu plato.</p>` : ''}
+    <div class="fijos"><div class="segmentos" role="tablist">
+      ${[['ing', 'Ingredientes'], ['pasos', 'Preparación'], ['mas', 'Notas']].map(([k, n], i) => `<button role="tab" data-p="${k}" aria-selected="${!i}">${ICONOS.check}${n}</button>`).join('')}
+    </div></div>
+    <section data-panel="ing">
+      ${ing.length ? pintarBloques(ing, 'ul', 'ingredientes', (l) => `<li><label><input type="checkbox"><span>${esc(l)}</span></label></li>`)
+        : '<div class="tarjeta vacio"><b>Sin ingredientes</b>Añádelos al editar la receta.</div>'}
+    </section>
+    <section data-panel="pasos" class="pasos" hidden>
+      ${pasos.length ? pintarBloques(pasos, 'ol', '', (l) => `<li><button class="paso" aria-pressed="false"><span class="mi">${ICONOS.check}</span><span>${esc(l)}</span></button></li>`)
+        + '<p class="sub nota">Toca un paso para marcarlo como hecho.</p>'
+        : '<div class="tarjeta vacio"><b>Sin preparación</b>Añádela al editar la receta.</div>'}
+    </section>
+    <section data-panel="mas" hidden>
+      ${r.notas ? `<div class="tarjeta notas">${esc(r.notas)}</div>` : '<div class="tarjeta vacio"><b>Sin notas</b>Añádelas al editar la receta.</div>'}
+      <dl class="datos lista">
+        <div><dt>Cocinada</dt><dd>${cocinada.length ? cocinada.slice().reverse().map(fecha).join('<br>') : 'Todavía no'}</dd></div>
+        ${r.fuente ? `<div><dt>Fuente</dt><dd>${esc(r.fuente)}</dd></div>` : ''}
+        ${(r.etiquetas || []).length ? `<div><dt>Etiquetas</dt><dd>${esc(r.etiquetas.join(', '))}</dd></div>` : ''}
+      </dl>
+      <div class="acciones fin"><button class="btn peligro" id="borrar">Borrar receta</button></div>
+    </section>
     <div class="barra-accion">
-      ${'wakeLock' in navigator ? `<button class="btn redondo" id="pantalla" aria-pressed="${!!wakeLock}" aria-label="Mantener la pantalla encendida" title="Mantener la pantalla encendida">${ICONOS.sol}</button>` : ''}
-      <button class="btn prim" id="cocinada" ${yaHoy ? 'disabled' : ''}>${ICONOS.check} ${yaHoy ? 'Cocinada hoy' : 'La he cocinado hoy'}</button>
+      <button class="btn" id="cocinada" ${yaHoy ? 'disabled' : ''}>${ICONOS.check} ${yaHoy ? 'Cocinada hoy' : 'La he cocinado hoy'}</button>
     </div>
   </article>`;
 
@@ -279,20 +345,31 @@ async function vistaReceta(id) {
     vista.querySelectorAll('.segmentos button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
     vista.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.p; });
   }));
-  vista.querySelectorAll('.paso').forEach((li) => li.addEventListener('click', () => li.classList.toggle('hecho')));
+  vista.querySelectorAll('.paso').forEach((li) => li.addEventListener('click', () => li.setAttribute('aria-pressed', String(li.getAttribute('aria-pressed') !== 'true'))));
   document.getElementById('cocinada').addEventListener('click', async () => {
     if ((r.cocinada || []).includes(hoy())) return;
     r.cocinada = [...(r.cocinada || []), hoy()];
     await guardarCambios(r);
-    aviso('Apuntado');
+    aviso('Apuntado: cocinada hoy.');
     vistaReceta(id);
   });
   document.getElementById('borrar').addEventListener('click', async () => {
-    if (!confirm(`¿Borrar «${r.nombre}»? También se borrará de Google Drive.`)) return;
+    const copia = { ...r }, blob = await DB.foto(r.id);
     r.borrada = true; r.actualizado = new Date().toISOString();
     await DB.guardar(r);
-    location.hash = '#/';
-    sincronizar({ silencioso: true });
+    location.hash = ultimaLista;
+    // Se borra de Drive cuando ya no se puede deshacer.
+    const subir = setTimeout(() => sincronizar({ silencioso: true }), 7000);
+    aviso('Receta borrada.', { deshacer: async () => {
+      clearTimeout(subir);
+      // Si otra sincronización ya la quitó de Drive, se vuelve a subir como nueva.
+      if (!(await DB.obtener(id))) {
+        delete copia.driveId; delete copia.fotoDriveId;
+        if (blob) { await DB.guardarFoto(id, blob); copia.fotoSucia = true; }
+      }
+      await guardarCambios(copia);
+      router();
+    } });
   });
   const bp = document.getElementById('pantalla');
   if (bp) bp.addEventListener('click', async () => {
@@ -316,41 +393,42 @@ async function guardarCambios(r) {
 
 async function vistaEditar(id) {
   const existente = id ? await DB.obtener(id) : null;
-  if (id && !existente) { vista.innerHTML = '<div class="vacio">Esta receta no existe.</div>'; return; }
+  if (id && !existente) { return recetaPerdida(); }
   const r = existente || { nombre: '', categoria: 'plato', etiquetas: [], ingredientes: [], pasos: [], notas: '', raciones: '', fuente: '', cocinada: [] };
   const foto = r.tieneFoto ? await urlFoto(r.id) : null;
   let nuevaFoto; // undefined: sin cambios; null: quitar; Blob: nueva
-  const volver = id ? '#/receta/' + encodeURIComponent(id) : '#/';
+  const volver = id ? '#/receta/' + encodeURIComponent(id) : ultimaLista;
   let encuadre = leerEncuadre(r.encuadre);
   vista.innerHTML = `<form class="editar" novalidate>
     <div class="barra-form">
       <a class="icono" href="${volver}" aria-label="Cancelar">${ICONOS.cerrar}</a>
       <h1>${id ? 'Editar receta' : 'Nueva receta'}</h1>
-      <button class="btn acento" type="submit">Guardar</button>
+      <button class="btn" type="submit">Guardar</button>
     </div>
     <div id="zona-foto"></div>
     <input type="file" id="f-foto" accept="image/*" hidden>
     <label class="etq-campo" for="f-nombre">Nombre</label>
-    <input type="text" class="nombre" id="f-nombre" required value="${esc(r.nombre)}" placeholder="Tarta de queso">
-    <label class="etq-campo">Categoría</label>
-    <div class="cats">${Object.entries(CATEGORIAS).map(([k, c]) => `<label><input type="radio" name="cat" value="${k}" ${r.categoria === k ? 'checked' : ''}><span>${c.nombre}</span></label>`).join('')}</div>
-    <div class="fila">
-      <div><label class="etq-campo" for="f-rac">Raciones</label><input type="text" id="f-rac" value="${esc(r.raciones)}" placeholder="4 personas"></div>
-      <div><label class="etq-campo" for="f-fuente">Fuente</label><input type="text" id="f-fuente" value="${esc(r.fuente)}" placeholder="Libro, web…"></div>
+    <input type="text" class="campo" id="f-nombre" required value="${esc(r.nombre)}" placeholder="Tarta de queso" aria-describedby="e-nombre">
+    <p class="error" id="e-nombre" hidden>Escribe un nombre para poder guardarla.</p>
+    <span class="etq-campo" id="t-cat">Categoría</span>
+    <div class="cats" role="radiogroup" aria-labelledby="t-cat">${Object.entries(CATEGORIAS).map(([k, c]) => `<label><input type="radio" name="cat" value="${k}" ${r.categoria === k ? 'checked' : ''}><span>${ICONOS.check}${c.nombre}</span></label>`).join('')}</div>
+    <div class="dos">
+      <div><label class="etq-campo" for="f-rac">Raciones</label><input type="text" class="campo" id="f-rac" value="${esc(r.raciones)}" placeholder="4 personas"></div>
+      <div><label class="etq-campo" for="f-fuente">Fuente</label><input type="text" class="campo" id="f-fuente" value="${esc(r.fuente)}" placeholder="Libro, web…"></div>
     </div>
-    <label class="etq-campo" for="f-etq">Etiquetas <span class="ayuda">separadas por comas</span></label>
-    <input type="text" id="f-etq" value="${esc((r.etiquetas || []).join(', '))}" placeholder="pan, masa madre">
-    <label class="etq-campo" for="f-ing">Ingredientes <span class="ayuda">uno por línea · «## Título» para una sección</span></label>
-    <textarea id="f-ing" placeholder="500 g de harina&#10;300 g de agua">${esc((r.ingredientes || []).join('\n'))}</textarea>
-    <label class="etq-campo" for="f-pasos">Preparación <span class="ayuda">un paso por línea</span></label>
-    <textarea id="f-pasos" style="min-height:220px" placeholder="Mezclar la harina y el agua…">${esc((r.pasos || []).join('\n'))}</textarea>
+    <label class="etq-campo" for="f-etq">Etiquetas <span class="ayuda">Separadas por comas</span></label>
+    <input type="text" class="campo" id="f-etq" value="${esc((r.etiquetas || []).join(', '))}" placeholder="pan, masa madre">
+    <label class="etq-campo" for="f-ing">Ingredientes <span class="ayuda">Uno por línea. Con «## Título» empieza una sección</span></label>
+    <textarea class="campo" id="f-ing" placeholder="500 g de harina&#10;300 g de agua">${esc((r.ingredientes || []).join('\n'))}</textarea>
+    <label class="etq-campo" for="f-pasos">Preparación <span class="ayuda">Un paso por línea</span></label>
+    <textarea class="campo" id="f-pasos" style="min-height:224px" placeholder="Mezclar la harina y el agua…">${esc((r.pasos || []).join('\n'))}</textarea>
     <label class="etq-campo" for="f-notas">Notas</label>
-    <textarea id="f-notas" style="min-height:90px" placeholder="Trucos, cambios, con qué servirla…">${esc(r.notas)}</textarea>
+    <textarea class="campo" id="f-notas" style="min-height:104px" placeholder="Trucos, cambios, con qué servirla…">${esc(r.notas)}</textarea>
   </form>`;
   const $ = (s) => vista.querySelector(s);
   function pintarFoto(url) {
     if (!url) {
-      $('#zona-foto').innerHTML = `<label class="selector-foto" for="f-foto"><div class="vacia">${ICONOS.camara}Añadir foto</div></label>`;
+      $('#zona-foto').innerHTML = `<label class="selector-foto" for="f-foto"><div class="vacia">${ICONOS.foto}Añadir foto</div></label>`;
       return;
     }
     $('#zona-foto').innerHTML = `
@@ -359,7 +437,7 @@ async function vistaEditar(id) {
       </div>
       <label class="zoom-foto"><span>Zoom</span><input type="range" id="f-zoom" min="1" max="${ZOOM_MAX}" step="0.05" value="${encuadre.zoom}"></label>
       <div class="acciones acciones-foto">
-        <label class="btn" for="f-foto">Cambiar foto</label>
+        <label class="btn tonal" for="f-foto">Cambiar foto</label>
         <button type="button" class="btn peligro" id="quitar-foto">Quitar foto</button>
       </div>`;
     const repintar = activarEncuadre($('#marco'), $('#marco img'), encuadre);
@@ -374,13 +452,15 @@ async function vistaEditar(id) {
       const u = URL.createObjectURL(nuevaFoto); urlsFotos.push(u);
       encuadre = leerEncuadre(null);
       pintarFoto(u);
-    } catch (_) { aviso('No se pudo leer la foto'); }
+    } catch (_) { aviso('No se ha podido leer la foto. Prueba con otra.'); }
   });
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const nombre = $('#f-nombre').value.trim();
-    if (!nombre) { aviso('Ponle un nombre a la receta'); $('#f-nombre').focus(); return; }
+    $('#e-nombre').hidden = !!nombre;
+    $('#f-nombre').setAttribute('aria-invalid', String(!nombre));
+    if (!nombre) { $('#f-nombre').focus(); return; }
     const lineas = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
     if (!existente) {
       let base = slug(nombre), nid = base, n = 2;
@@ -397,7 +477,7 @@ async function vistaEditar(id) {
     if (nuevaFoto === null) { await DB.quitarFoto(r.id); r.tieneFoto = false; r.fotoSucia = true; r.fotoCredito = null; r.fotoUrl = null; }
     r.encuadre = r.tieneFoto ? encuadre : null;
     await guardarCambios(r);
-    aviso('Receta guardada');
+    aviso('Receta guardada.');
     location.hash = '#/receta/' + encodeURIComponent(r.id);
   });
 }
@@ -405,58 +485,63 @@ async function vistaEditar(id) {
 async function vistaAjustes() {
   const ultima = await DB.meta('ultimaSync');
   const total = (await visibles()).length;
-  vista.innerHTML = `<div class="superior"><a class="icono" href="#/" aria-label="Volver">${ICONOS.atras}</a></div>
-    <h1 class="titular">Ajustes</h1>
-    <p class="guia">${total} recetas</p>
-    <section class="grupo-ajustes">
-      <h2>Google Drive</h2>
-      ${Drive.configurado()
-        ? `<p class="sub">${Drive.conectado() ? 'Conectado.' : 'No conectado ahora mismo.'} Tus recetas se guardan en la carpeta <b>Cocina</b> de tu Drive.
-           ${ultima ? `<br>Última sincronización: ${new Date(ultima).toLocaleString('es-ES')}` : ''}</p>
-           <div class="acciones">
-             <button class="btn prim" id="sync">${Drive.conectado() ? 'Sincronizar ahora' : 'Conectar con Google Drive'}</button>
-             ${Drive.conectado() ? '<button class="btn" id="salir">Desconectar</button>' : ''}
-           </div>`
-        : '<p class="sub">Falta el ID de cliente de Google. Mientras tanto, las recetas se guardan solo en este móvil.</p>'}
-      <details ${Drive.configurado() ? '' : 'open'}>
-        <summary class="sub">ID de cliente OAuth de Google</summary>
-        <input type="text" class="campo" id="cid" value="${esc(Drive.clientId())}" placeholder="xxxxx.apps.googleusercontent.com">
-        <div class="acciones"><button class="btn" id="guardar-cid">Guardar ID</button></div>
-      </details>
+  const filaIcono = (icono, titulo, detalle) => `<span class="mi">${ICONOS[icono]}</span><span class="txt"><b>${titulo}</b><small>${detalle}</small></span>`;
+  vista.innerHTML = `${cabecera('Ajustes')}
+    <section class="principal">
+      <p class="frase">Google Drive</p>
+      <p class="cifra" id="estado-drive"></p>
+      <p>${total === 1 ? '1 receta' : `${total} recetas`}${!Drive.configurado() ? '. Falta el ID de cliente de Google; mientras tanto se guardan solo aquí.'
+        : ultima ? ` · Última copia: ${new Date(ultima).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '. Se guardan en la carpeta Cocina de tu Drive.'}</p>
     </section>
-    <section class="grupo-ajustes">
-      <h2>Importar y exportar</h2>
-      <p class="sub">Importar un archivo JSON de Cocina añade sus recetas; si ya existe una igual, se actualiza.</p>
-      <div class="acciones">
-        <label class="btn">Importar JSON<input type="file" id="importar" accept="application/json,.json" hidden></label>
-        <button class="btn" id="exportar">Exportar copia</button>
-      </div>
+    ${Drive.configurado() ? `<div class="acciones">
+      <button class="btn" id="sync">${Drive.conectado() ? 'Sincronizar ahora' : 'Conectar con Google Drive'}</button>
+      ${Drive.conectado() ? '<button class="btn texto" id="salir">Desconectar</button>' : ''}
+    </div>` : ''}
+    <section class="seccion">
+      <h2>Copia de tus recetas</h2>
+      <ul class="lista">
+        <li><label class="fila">${filaIcono('importar', 'Importar recetas', 'Desde un archivo JSON; si ya existe, se actualiza')}<input type="file" id="importar" accept="application/json,.json" hidden></label></li>
+        <li><button class="fila" id="exportar">${filaIcono('exportar', 'Exportar copia', 'Descarga todas en un archivo JSON')}</button></li>
+      </ul>
     </section>
-    <section class="grupo-ajustes">
-      <h2>Instalar en el móvil</h2>
-      <p class="sub">En Chrome para Android: menú ⋮ → <b>Añadir a pantalla de inicio</b> → <b>Instalar</b>. Funciona sin conexión y sube los cambios a Drive cuando vuelve la red.</p>
-      <div class="acciones" id="instalar-caja" hidden><button class="btn acento" id="instalar">Instalar Cocina</button></div>
+    <section class="seccion">
+      <h2>Configuración</h2>
+      <ul class="lista">
+        <li id="instalar-caja" hidden><button class="fila" id="instalar">${filaIcono('instalar', 'Instalar Cocina', 'Ábrela desde la pantalla de inicio, también sin conexión')}</button></li>
+        <li id="instalar-ayuda"><details>
+          <summary class="fila">${filaIcono('instalar', 'Instalar en el móvil', 'Funciona también sin conexión')}${ICONOS.abajo}</summary>
+          <p class="dentro sub">En Chrome para Android, abre el menú ⋮, pulsa «Añadir a pantalla de inicio» y después «Instalar».</p>
+        </details></li>
+        <li><details ${Drive.configurado() ? '' : 'open'}>
+          <summary class="fila">${filaIcono('clave', 'ID de cliente de Google', Drive.configurado() ? 'Configurado' : 'Sin configurar')}${ICONOS.abajo}</summary>
+          <div class="dentro">
+            <input type="text" class="campo" id="cid" value="${esc(Drive.clientId())}" placeholder="xxxxx.apps.googleusercontent.com" aria-label="ID de cliente OAuth de Google">
+            <div class="acciones fin"><button class="btn tonal" id="guardar-cid">Guardar ID</button></div>
+          </div>
+        </details></li>
+      </ul>
     </section>`;
+  pintarEstado();
   const $ = (s) => vista.querySelector(s);
   if ($('#sync')) $('#sync').addEventListener('click', async () => { await sincronizar(); vistaAjustes(); });
   if ($('#salir')) $('#salir').addEventListener('click', () => { Drive.desconectar(); pintarEstado(); vistaAjustes(); });
   $('#guardar-cid').addEventListener('click', () => {
     const v = $('#cid').value.trim();
     if (v) localStorage.setItem('cocina.clientId', v); else localStorage.removeItem('cocina.clientId');
-    aviso('ID guardado'); pintarEstado(); vistaAjustes();
+    aviso('ID guardado.'); pintarEstado(); vistaAjustes();
   });
   $('#importar').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const r = await importar(JSON.parse(await f.text()), (t) => aviso(t, 60000));
-      aviso((r.n === 1 ? '1 receta importada' : `${r.n} recetas importadas`) + (r.fotos ? ` · ${r.fotos} fotos` : '') + (r.fallidas ? ` · ${r.fallidas} fotos sin descargar (¿sin conexión?)` : ''), 5000);
+      const r = await importar(JSON.parse(await f.text()), (t) => aviso(t, { ms: 60000 }));
+      aviso((r.n === 1 ? '1 receta importada' : `${r.n} recetas importadas`) + (r.fotos ? ` · ${r.fotos} fotos` : '') + (r.fallidas ? ` · ${r.fallidas} fotos sin descargar (¿sin conexión?)` : ''));
       vistaAjustes(); sincronizar({ silencioso: true });
     }
-    catch (err) { aviso('Archivo no válido: ' + err.message, 5000); }
+    catch (err) { aviso(`No se ha podido importar: ${err.message}. Elige un archivo exportado desde Cocina.`); }
   });
   $('#exportar').addEventListener('click', exportar);
   if (window.eventoInstalar) {
-    $('#instalar-caja').hidden = false;
+    $('#instalar-caja').hidden = false; $('#instalar-ayuda').hidden = true;
     $('#instalar').addEventListener('click', async () => { window.eventoInstalar.prompt(); window.eventoInstalar = null; });
   }
 }
@@ -512,18 +597,37 @@ async function exportar() {
 }
 
 // ---------- enrutado ----------
+let hashActual = null;
+const posiciones = {}; // desplazamiento de cada lista, para recuperarlo al volver de una receta
 async function router() {
+  const hash = location.hash || '#/';
+  const [, ruta, id] = hash.match(/^#\/([^/]*)\/?(.*)$/) || [];
+  const idd = id ? decodeURIComponent(id) : '';
+  const conNav = !['receta', 'editar', 'nueva'].includes(ruta);
+  const esLista = conNav && ruta !== 'ajustes';
+  const vuelve = hashActual !== null && /^#\/(receta|editar|nueva)/.test(hashActual);
+  if (hashActual === ultimaLista) posiciones[hashActual] = window.scrollY;
+  const y = hash === hashActual ? window.scrollY : esLista && vuelve ? posiciones[hash] || 0 : 0;
+  hashActual = hash;
+  if (esLista) ultimaLista = hash;
+
   liberarFotos();
   if (wakeLock) { wakeLock.release(); wakeLock = null; }
-  const [, ruta, id] = (location.hash || '#/').match(/^#\/([^/]*)\/?(.*)$/) || [];
-  const idd = id ? decodeURIComponent(id) : '';
-  document.body.classList.toggle('sin-mas', !!ruta);
+  document.body.classList.toggle('sin-nav', !conNav);
+  document.body.classList.toggle('sin-mas', !esLista);
+  document.querySelectorAll('#nav a').forEach((a) => {
+    if (conNav && a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   if (ruta === 'receta') await vistaReceta(idd);
   else if (ruta === 'editar') await vistaEditar(idd);
   else if (ruta === 'nueva') await vistaEditar(null);
   else if (ruta === 'ajustes') await vistaAjustes();
-  else await vistaLista();
-  if (ruta) window.scrollTo(0, 0);
+  else {
+    const [categoria] = Object.entries(CATEGORIAS).find(([, c]) => c.ruta === ruta) || [''];
+    if (categoria !== filtro.categoria) Object.assign(filtro, { categoria, texto: '' });
+    await vistaLista();
+  }
+  window.scrollTo(0, y);
 }
 
 window.addEventListener('hashchange', router);
@@ -533,5 +637,8 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); wind
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
+history.scrollRestoration = 'manual';
+pintarNav();
+pintarEstado();
 router();
 sincronizar({ silencioso: true });

@@ -1,8 +1,8 @@
 // Service worker: guarda la app en caché para que funcione sin conexión.
 // Las recetas y fotos viven en IndexedDB (db.js), no aquí.
-const VERSION = 'cocina-v7';
+const VERSION = 'cocina-v8';
 const ARCHIVOS = [
-  './', 'index.html', 'styles.css', 'config.js', 'db.js', 'drive.js', 'app.js',
+  './', 'index.html', 'styles.css', 'tema.js', 'config.js', 'db.js', 'drive.js', 'iconos.js', 'app.js',
   'fuentes/google-sans.woff2',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'
