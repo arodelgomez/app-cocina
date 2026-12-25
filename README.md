@@ -13,6 +13,8 @@ sube el número de `VERSION` en `sw.js` para que los móviles descarguen la vers
 
 ## Archivos
 - `index.html`, `styles.css`, `app.js`: interfaz (lista, búsqueda, detalle, alta/edición, ajustes).
+- `tema.js`: color de acento y modo claro u oscuro (paletas del sistema «Estilo de mis apps»).
+- `iconos.js`: iconos de Material Symbols (Google, licencia Apache 2.0).
 - `db.js`: copia local en IndexedDB (funciona sin conexión).
 - `drive.js`: sincronización con Google Drive (permiso `drive.file`).
 - `sw.js`: service worker que guarda la app en caché para uso offline.
@@ -35,7 +37,7 @@ Cocina/
    tu correo de soporte. En Público, añade tu cuenta como **usuario de prueba**.
 4. Clientes → Crear cliente → **Aplicación web**. En "Orígenes de JavaScript autorizados"
    pon `https://arodelgomez.github.io` (solo el dominio, sin `/app-cocina` ni barra final).
-5. Copia el ID de cliente (`….apps.googleusercontent.com`) y pégalo en la app: ⚙︎ Ajustes →
+5. Copia el ID de cliente (`….apps.googleusercontent.com`) y pégalo en la app: Ajustes →
    ID de cliente OAuth → Guardar ID → Conectar con Google Drive.
 
 ## Formato de receta

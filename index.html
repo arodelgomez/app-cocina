@@ -3,24 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#fbf8fd">
   <meta name="description" content="Tu recetario personal: platos, postres y masas, guardado en tu Google Drive.">
   <title>Cocina</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fuentes/google-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="tema.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main id="vista" tabindex="-1"></main>
-  <a href="#/nueva" class="mas" aria-label="Nueva receta">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-  </a>
+  <nav id="nav" class="nav" aria-label="Secciones"></nav>
+  <a href="#/nueva" class="mas" id="mas" aria-label="Nueva receta"></a>
   <div id="aviso" class="aviso" role="status" aria-live="polite" hidden></div>
+  <dialog id="acentos" class="hoja-dialogo" aria-labelledby="acentos-tit"></dialog>
   <script src="config.js"></script>
   <script src="db.js"></script>
   <script src="drive.js"></script>
+  <script src="iconos.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
